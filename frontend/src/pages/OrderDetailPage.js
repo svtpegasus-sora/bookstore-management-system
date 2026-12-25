@@ -1,281 +1,206 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import Alert from '../components/Alert';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
-import { formatDate } from '../utils/formatDate';
+import { formatDate, formatMoney } from '../utils/format';
+
+const titleOf = (item) => item.Book?.Title || 'Unknown book';
+
+const QuantityField = ({ item, onChange }) => (
+  <div className="flex w-fit">
+    <button
+      type="button"
+      className="btn rounded-r-none px-3"
+      onClick={() => onChange(item.Quantity - 1)}
+      disabled={item.Quantity <= 1}
+      aria-label={`One less of ${titleOf(item)}`}
+    >
+      −
+    </button>
+    <input
+      type="number"
+      min="1"
+      className="field w-16 rounded-none border-x-0 px-1 text-center"
+      value={item.Quantity}
+      onChange={(e) => onChange(Number(e.target.value))}
+      aria-label={`Quantity of ${titleOf(item)}`}
+    />
+    <button
+      type="button"
+      className="btn rounded-l-none px-3"
+      onClick={() => onChange(item.Quantity + 1)}
+      aria-label={`One more of ${titleOf(item)}`}
+    >
+      +
+    </button>
+  </div>
+);
 
 const OrderDetailPage = () => {
   const { orderId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
   const canEdit = user.role === 'admin'; // the API enforces this too
+  const url = `/orders/${encodeURIComponent(orderId)}`;
+
   const [order, setOrder] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState([]);
   const [error, setError] = useState('');
-  const [orderItems, setOrderItems] = useState([]);
-  const [notification, setNotification] = useState({ show: false, itemId: null, message: '' });
-  const [saveStatus, setSaveStatus] = useState({ saving: false, success: false, error: false });
+  const [saving, setSaving] = useState(false);
+  const [itemToRemove, setItemToRemove] = useState(null);
+  const dialog = useRef(null);
 
-  useEffect(() => {
-    fetchOrderDetails();
-  }, [orderId]);
-
-  const fetchOrderDetails = async () => {
-    setLoading(true);
+  const load = async () => {
     setError('');
     try {
-      const response = await api.get(`/orders/${encodeURIComponent(orderId)}`);
+      const response = await api.get(url);
       setOrder(response.data.order);
-
-      if (response.data.order && response.data.order.OrderDetails) {
-        setOrderItems(response.data.order.OrderDetails.map(item => ({
-          ...item,
-          quantity: item.Quantity,
-          totalPrice: item.Price * item.Quantity
-        })));
-      }
+      setItems(response.data.order.OrderDetails);
     } catch (err) {
-      setError('Failed to fetch order details');
-    } finally {
-      setLoading(false);
+      setError(err.response?.status === 404 ? 'This order does not exist.' : 'Failed to load the order.');
     }
   };
 
-  const calculateOrderTotal = () => {
-    return orderItems.reduce((total, item) => total + item.totalPrice, 0);
+  useEffect(() => {
+    load();
+  }, [url]);
+
+  const setQuantity = (itemId, quantity) => {
+    if (!Number.isInteger(quantity) || quantity < 1) return;
+    setItems(items.map((item) => (item.ItemID === itemId ? { ...item, Quantity: quantity } : item)));
   };
 
-  const handleQuantityChange = (itemId, newQuantity) => {
-    if (newQuantity < 1) return;
-
-    setOrderItems(prevItems => prevItems.map(item => {
-      if (item.ItemID === itemId) {
-        return {
-          ...item,
-          quantity: newQuantity,
-          totalPrice: item.Price * newQuantity
-        };
-      }
-      return item;
-    }));
+  const askToRemove = (item) => {
+    setItemToRemove(item);
+    dialog.current.showModal();
   };
 
-  const handleDeleteItem = (itemId) => {
-    setNotification({
-      show: true,
-      itemId: itemId,
-      message: 'Are you sure you want to remove this item from the order?'
-    });
+  // The buttons of the dialog close it and set returnValue. Escape leaves it empty.
+  const handleDialogClose = () => {
+    if (dialog.current.returnValue === 'remove') {
+      setItems(items.filter((item) => item.ItemID !== itemToRemove.ItemID));
+    }
+    dialog.current.returnValue = '';
   };
 
-  const confirmDeleteItem = (itemId) => {
-    setOrderItems(prevItems => prevItems.filter(item => item.ItemID !== itemId));
-    setNotification({ show: false, itemId: null, message: '' });
-  };
-
-  const saveChanges = async () => {
-    setSaveStatus({ saving: true, success: false, error: false });
+  const save = async () => {
+    setSaving(true);
+    setError('');
     try {
-      // If no items left, delete the entire order
-      if (orderItems.length === 0) {
-        await api.delete(`/orders/${encodeURIComponent(orderId)}`);
-        setSaveStatus({ saving: false, success: true, error: false });
-        setTimeout(() => navigate('/orders'), 1500);
-        return;
+      if (items.length === 0) {
+        await api.delete(url);
+      } else {
+        await api.put(url, { items: items.map(({ ItemID, ISBN, Quantity }) => ({ ItemID, ISBN, Quantity })) });
       }
-
-      const updatedOrder = {
-        OrderID: order.OrderID,
-        SaleDate: order.SaleDate,
-        items: orderItems.map(item => ({
-          ItemID: item.ItemID,
-          ISBN: item.ISBN,
-          Quantity: item.quantity
-        }))
-      };
-
-      const response = await api.put(`/orders/${encodeURIComponent(orderId)}`, updatedOrder);
-
-      if (!response.data || response.data.error) {
-        throw new Error(response.data?.message || 'Unknown error');
-      }
-
-      setSaveStatus({ saving: false, success: true, error: false });
-      setTimeout(() => navigate('/orders'), 1500);
+      const message = `Order ${orderId} was ${items.length === 0 ? 'deleted' : 'saved'}.`;
+      navigate('/orders', { state: { message } });
     } catch (err) {
-      setSaveStatus({ saving: false, success: false, error: true });
       setError(`Failed to save: ${err.response?.data?.message || 'please check your connection'}`);
+      setSaving(false);
     }
   };
 
-  const handleBack = () => {
-    navigate('/orders');
-  };
-
-  // Function to render the item removal confirmation dialog
-  const renderConfirmationDialog = () => {
-    if (!notification.show) return null;
-    
-    // Find the item being deleted to show its details in the confirmation
-    const itemToDelete = orderItems.find(item => item.ItemID === notification.itemId);
-    const itemTitle = itemToDelete?.Book?.Title || 'this item';
-    
-    return (
-      <div className="fixed top-1/2 left-0 right-0 z-50 flex justify-center transform -translate-y-1/2">
-        <div 
-          className="bg-gray-100 p-8 rounded-lg shadow-xl border-2 border-gray-400 max-w-md w-full mx-4"
-          style={{ backgroundColor: '#f3f4f6' }}
-        >
-          <h3 className="text-xl font-bold mb-4 text-gray-800 border-b-2 pb-2 border-gray-300">Confirm Item Removal</h3>
-          <p className="mb-6 text-gray-700">Are you sure you want to remove "{itemTitle}" from the order?</p>
-          <div className="flex justify-end space-x-3">
-            <button
-              onClick={() => setNotification({ show: false, itemId: null, message: '' })}
-              className="px-5 py-2 bg-gray-300 text-gray-800 font-medium rounded-md hover:bg-gray-400"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={() => confirmDeleteItem(notification.itemId)}
-              className="px-5 py-2 bg-red-600 text-white font-medium rounded-md hover:bg-red-700"
-            >
-              Remove Item
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  };
+  const total = items.reduce((sum, item) => sum + (item.Price || 0) * item.Quantity, 0);
+  const changed = order && items !== order.OrderDetails;
 
   return (
-    <div className="p-6 relative">
-      <div className="flex items-center mb-6">
-        <button 
-          onClick={handleBack}
-          className="flex items-center px-4 py-2 mr-4 bg-gray-200 hover:bg-gray-300 rounded"
-        >
-          <span className="mr-1">←</span> Back to Orders
-        </button>
-        <h1 className="text-2xl font-semibold">Order Details - {orderId}</h1>
-      </div>
-      
+    <>
+      <Link to="/orders" className="link text-sm">← Back to orders</Link>
+      <h1 className="mb-1 mt-3 text-2xl font-semibold break-all">Order {orderId}</h1>
+      <p className="mb-4 min-h-6 text-stone-600">{order && `Sold on ${formatDate(order.SaleDate)}`}</p>
+
       {error && (
-        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
-          {error}
+        <Alert action={!order && <button type="button" className="btn" onClick={load}>Try again</button>}>{error}</Alert>
+      )}
+
+      {!order && !error && (
+        <div className="card p-5" role="status">
+          <span className="sr-only">Loading order…</span>
+          {[1, 2, 3].map((row) => (
+            <div key={row} className="mb-4 h-5 animate-pulse rounded bg-stone-200 last:mb-0 motion-reduce:animate-none" />
+          ))}
         </div>
       )}
-      
-      {saveStatus.success && (
-        <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-4">
-          Changes saved successfully! Redirecting...
-        </div>
-      )}
-      
-      {loading ? (
-        <div className="text-center py-4">Loading order details...</div>
-      ) : order && (
-        <div className="bg-white rounded-lg shadow p-6">
-          <div className="mb-6">
-            <p className="text-gray-700">
-              <span className="font-medium">Order Date:</span> {order?.SaleDate && formatDate(order.SaleDate)}
-            </p>
+
+      {/* Without a loaded order there must be no Save button: saving an empty list deletes the order. */}
+      {order && (
+        <div className="card">
+          {items.length === 0 ? (
+            <p className="px-5 py-12 text-center text-stone-700">No items left. Saving will delete this order.</p>
+          ) : (
+            <ul className="divide-y divide-stone-200" aria-label="Items">
+              {items.map((item) => (
+                <li key={item.ItemID} className="flex flex-wrap items-center gap-x-6 gap-y-3 p-4 sm:px-5">
+                  <div className="min-w-0 grow basis-full sm:basis-60">
+                    <p className="font-medium">{titleOf(item)}</p>
+                    <p className="text-sm text-stone-600">
+                      {item.Book?.Author?.FullName || 'Unknown author'}
+                      {item.Price !== null && ` · ${formatMoney(item.Price)} each`}
+                    </p>
+                  </div>
+                  {canEdit
+                    ? <QuantityField item={item} onChange={(quantity) => setQuantity(item.ItemID, quantity)} />
+                    : <p className="text-sm text-stone-700">Quantity {item.Quantity}</p>}
+                  <p className="ml-auto min-w-20 text-right font-medium tabular-nums">
+                    {formatMoney((item.Price || 0) * item.Quantity)}
+                  </p>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="h-10 text-sm font-medium text-red-700 underline underline-offset-2 hover:text-red-900"
+                      onClick={() => askToRemove(item)}
+                      aria-label={`Remove ${titleOf(item)}`}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="flex items-center justify-between border-t border-stone-200 p-4 text-lg font-semibold sm:px-5">
+            <span>Total</span>
+            <span className="tabular-nums">{formatMoney(total)}</span>
           </div>
-          
-          <div className="mb-4">
-            <h2 className="text-xl font-medium mb-4">Items</h2>
-            {orderItems.length === 0 ? (
-              <p className="text-gray-500">No items in this order. The order will be deleted upon saving.</p>
-            ) : (
-              orderItems.map(item => (
-                <div key={item.ItemID} className="border rounded-lg p-4 mb-4 bg-gray-50">
-                  <div className="mb-2">
-                    <div className="flex justify-between">
-                      <p className="font-semibold text-lg">{item.Book?.Title || 'Unknown Book'}</p>
-                      {canEdit && (
-                        <button
-                          onClick={() => handleDeleteItem(item.ItemID)}
-                          className="text-red-500 hover:text-red-700"
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                    <p className="text-gray-600 text-sm">Author: {item.Book?.Author?.FullName || 'Unknown Author'}</p>
-                  </div>
-                  
-                  <div className="mt-3">
-                    <p className="font-medium">Quantity:</p>
-                    <div className="flex items-center mt-1">
-                      {canEdit && (
-                        <button
-                          onClick={() => handleQuantityChange(item.ItemID, item.quantity - 1)}
-                          className="px-3 py-1 bg-gray-200 hover:bg-gray-300 rounded-l"
-                        >
-                          -
-                        </button>
-                      )}
-                      <span className="px-4 py-1 bg-white border-t border-b">
-                        {item.quantity}
-                      </span>
-                      {canEdit && (
-                        <button
-                          onClick={() => handleQuantityChange(item.ItemID, item.quantity + 1)}
-                          className="px-3 py-1 bg-gray-200 hover:bg-gray-300 rounded-r"
-                        >
-                          +
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  
-                  <div className="mt-3">
-                    <p className="font-medium">Price:</p>
-                    <p className="text-lg">${item.totalPrice.toFixed(2)}</p>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-          
-          <div className="border-t pt-4 mt-6">
-            <div className="flex justify-between items-center mb-6">
-              <p className="text-xl font-semibold">Total Order Price:</p>
-              <p className="text-xl font-bold">${calculateOrderTotal().toFixed(2)}</p>
-            </div>
-            
-            <div className="flex justify-end">
-              <button 
-                onClick={handleBack}
-                className="px-4 py-2 mr-2 border border-gray-300 rounded hover:bg-gray-100"
-              >
-                Cancel
+
+          {canEdit && (
+            <div className="flex justify-end gap-3 border-t border-stone-200 p-4 sm:px-5">
+              <button type="button" className="btn" onClick={() => setItems(order.OrderDetails)} disabled={!changed || saving}>
+                Undo changes
               </button>
-              {canEdit && (
-                <button
-                  onClick={saveChanges}
-                  disabled={saveStatus.saving}
-                  className={`px-4 py-2 bg-blue-500 text-white rounded ${
-                    saveStatus.saving ? 'opacity-50 cursor-not-allowed' : 'hover:bg-blue-600'
-                  }`}
-                >
-                  {saveStatus.saving ? 'Saving...' : 'Save Changes'}
-                </button>
-              )}
+              <button
+                type="button"
+                className={`btn ${items.length === 0 ? 'btn-danger' : 'btn-primary'}`}
+                onClick={save}
+                disabled={!changed || saving}
+              >
+                {saving ? 'Saving…' : items.length === 0 ? 'Delete order' : 'Save changes'}
+              </button>
             </div>
-          </div>
+          )}
         </div>
       )}
-      
-      {/* Render modal overlay and confirmation dialog */}
-      {notification.show && (
-        <>
-          {/* Dark overlay covering the entire screen */}
-          <div className="fixed inset-0 bg-black bg-opacity-80 z-40"></div>
-          {/* The confirmation dialog itself */}
-          {renderConfirmationDialog()}
-        </>
-      )}
-    </div>
+
+      <dialog
+        ref={dialog}
+        onClose={handleDialogClose}
+        aria-labelledby="remove-title"
+        className="m-auto w-full max-w-md rounded-lg p-6 backdrop:bg-black/50 max-sm:max-w-[calc(100%-2rem)]"
+      >
+        <form method="dialog">
+          <h2 id="remove-title" className="text-lg font-semibold">Remove this item?</h2>
+          <p className="mb-6 mt-2 text-stone-700">
+            {itemToRemove && titleOf(itemToRemove)} will be taken off the order once you save.
+          </p>
+          <div className="flex justify-end gap-3">
+            <button className="btn" value="cancel">Cancel</button>
+            <button className="btn btn-danger" value="remove">Remove item</button>
+          </div>
+        </form>
+      </dialog>
+    </>
   );
 };
 

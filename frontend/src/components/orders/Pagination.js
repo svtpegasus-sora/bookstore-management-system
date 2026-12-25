@@ -1,47 +1,49 @@
-const PageButton = ({ active, children, ...props }) => (
-  <button
-    className={`px-3 py-1 border rounded disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed ${
-      active ? 'bg-blue-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-    }`}
-    {...props}
-  >
-    {children}
-  </button>
-);
+const PER_PAGE_OPTIONS = [5, 10, 25, 50, 100];
 
-// Up to 7 pages: all of them. Otherwise 5 pages around the current one.
+// Up to 7 pages: all of them. Otherwise the first, the last, and the pages around the current one.
 const visiblePages = (page, totalPages) => {
-  const size = totalPages <= 7 ? totalPages : 5;
-  const first = totalPages <= 7 ? 1 : Math.max(1, Math.min(page - 2, totalPages - size + 1));
-  return Array.from({ length: size }, (_, index) => first + index);
+  const all = Array.from({ length: totalPages }, (_, index) => index + 1);
+  if (totalPages <= 7) return all;
+  const start = Math.max(2, Math.min(page - 1, totalPages - 3));
+  return [1, ...all.slice(start - 1, start + 2 + (page <= 3 ? 1 : 0)), totalPages];
 };
 
-const Pagination = ({ page, perPage, total, totalPages, onChange }) => {
+const Pagination = ({ page, perPage, total, totalPages, onPage, onPerPage }) => {
   const pages = visiblePages(page, totalPages);
-  const [first, last] = [pages[0], pages[pages.length - 1]];
 
   return (
-    <div className="flex items-center justify-between mt-6">
-      <div className="text-sm text-gray-500">
-        {total > 0
-          ? `Showing ${(page - 1) * perPage + 1} to ${Math.min(page * perPage, total)} of ${total} results`
-          : 'No results found'}
-      </div>
-      <div className="flex space-x-1">
-        <PageButton onClick={() => onChange(page - 1)} disabled={page === 1} aria-label="Previous page">&lt;</PageButton>
-        {first > 1 && <PageButton onClick={() => onChange(1)}>1</PageButton>}
-        {first > 2 && (
-          <PageButton onClick={() => onChange(Math.max(1, page - 5))} title="Jump 5 pages back">...</PageButton>
-        )}
-        {pages.map((number) => (
-          <PageButton key={number} active={number === page} onClick={() => onChange(number)}>{number}</PageButton>
+    <div className="flex flex-wrap items-center justify-between gap-4 border-t border-stone-200 p-4 text-sm sm:px-5">
+      <label className="flex items-center gap-2 text-stone-700">
+        Rows per page
+        <select className="field w-20" value={perPage} onChange={(e) => onPerPage(Number(e.target.value))}>
+          {PER_PAGE_OPTIONS.map((option) => <option key={option}>{option}</option>)}
+        </select>
+      </label>
+
+      <p className="text-stone-700" role="status">
+        Showing {((page - 1) * perPage + 1).toLocaleString()} to {Math.min(page * perPage, total).toLocaleString()} of{' '}
+        {total.toLocaleString()} orders
+      </p>
+
+      <nav aria-label="Pages" className="flex items-center gap-1 max-sm:w-full max-sm:justify-between">
+        <button type="button" className="btn px-3" onClick={() => onPage(page - 1)} disabled={page === 1}>Previous</button>
+        <span className="sm:hidden">Page {page} of {totalPages}</span>
+        {pages.map((number, index) => (
+          <span key={number} className="flex items-center gap-1 max-sm:hidden">
+            {index > 0 && number > pages[index - 1] + 1 && <span aria-hidden="true" className="px-1">…</span>}
+            <button
+              type="button"
+              className={`btn min-w-10 px-2 ${number === page ? 'btn-primary' : ''}`}
+              aria-label={`Page ${number}`}
+              aria-current={number === page ? 'page' : undefined}
+              onClick={() => onPage(number)}
+            >
+              {number}
+            </button>
+          </span>
         ))}
-        {last < totalPages - 1 && (
-          <PageButton onClick={() => onChange(Math.min(totalPages, page + 5))} title="Jump 5 pages forward">...</PageButton>
-        )}
-        {last < totalPages && <PageButton onClick={() => onChange(totalPages)}>{totalPages}</PageButton>}
-        <PageButton onClick={() => onChange(page + 1)} disabled={page >= totalPages} aria-label="Next page">&gt;</PageButton>
-      </div>
+        <button type="button" className="btn px-3" onClick={() => onPage(page + 1)} disabled={page >= totalPages}>Next</button>
+      </nav>
     </div>
   );
 };
