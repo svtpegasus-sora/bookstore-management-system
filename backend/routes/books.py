@@ -1,11 +1,13 @@
-from flask import Blueprint, request, jsonify
-from flask_jwt_extended import jwt_required
+from flask import Blueprint, abort, jsonify, request
 from models import db, Book, Edition, Author, Info, OrderDetail, Order
 from utils.auth import admin_required
-from sqlalchemy import or_, func, text, desc, distinct
-from datetime import datetime, timedelta
+from utils.validation import clean_fields, int_arg, json_body, last_days
+from sqlalchemy import desc, func, or_
 
 books_bp = Blueprint('books', __name__)
+
+INFO_FIELDS = ("Genre", "SeriesID", "VolumeNumber", "StaffComment")
+EDITION_FIELDS = ("ISBN", "Formatt", "PubID", "PublicationDate", "Pages", "PrintRunSizeK", "Price")
 
 @books_bp.route('/books', methods=['GET'])
 def get_all_books():
@@ -20,29 +22,28 @@ def get_all_books():
     series_id = request.args.get('series_id')
     sort_by = request.args.get('sort_by', 'title')
     order = request.args.get('order', 'asc')
-    
+
     # Base query
     query = Book.query
-    
+
     # Apply filters optimized for indexes
     if title:
         # Use LOWER() to match the case-insensitive index idx_book_title_ci
-        query = query.filter(func.lower(Book.Title).like(f'%{title.lower()}%'))
-    
+        query = query.filter(func.lower(Book.Title).contains(title.lower(), autoescape=True))
+
     if author_id:
         # Uses the idx_book_authid index
         query = query.filter(Book.AuthID == author_id)
-    
-    if genre:
-        # Join with Info table for genre filtering
+
+    if genre or series_id:
         query = query.join(Info, Book.BookID == Info.BookID)
-        query = query.filter(Info.Genre.ilike(f'%{genre}%'))
-    
+
+    if genre:
+        query = query.filter(Info.Genre.icontains(genre, autoescape=True))
+
     if series_id:
-        # Join with Info table for series filtering
-        query = query.outerjoin(Info, Book.BookID == Info.BookID)
         query = query.filter(Info.SeriesID == series_id)
-    
+
     # Apply sorting optimized for indexes
     if sort_by == 'title':
         # Uses the idx_book_title_ci index
@@ -57,10 +58,10 @@ def get_all_books():
             query = query.order_by(desc(Author.LastName), desc(Author.FirstName))
         else:
             query = query.order_by(Author.LastName, Author.FirstName)
-    
+
     # Execute query
     books = query.all()
-    
+
     return jsonify({
         "count": len(books),
         "books": [book.to_dict_extended() for book in books]
@@ -72,13 +73,9 @@ def get_bestselling_books():
     Get books with the most orders
     Using joins and indexes for optimal performance
     """
-    limit = request.args.get('limit', 10, type=int)
-    days = request.args.get('days', 30, type=int)
-    
-    # Calculate date range
-    end_date = datetime.now()
-    start_date = end_date - timedelta(days=days)
-    
+    limit = int_arg('limit', 10, 1, 100)
+    _, start_date, end_date = last_days()
+
     # Query for bestsellers using OrderDetails and Edition to join to Book
     query = db.session.query(
         Book,
@@ -96,14 +93,14 @@ def get_bestselling_books():
     ).order_by(
         desc('total_sold')
     ).limit(limit)
-    
+
     results = query.all()
-    
+
     return jsonify({
         "count": len(results),
         "bestsellers": [{
             **book.to_dict_extended(),
-            "total_sold": total_sold
+            "total_sold": int(total_sold)
         } for book, total_sold in results]
     }), 200
 
@@ -112,20 +109,16 @@ def get_book(book_id):
     """
     Get a specific book by ID with sales data
     """
-    book = Book.query.get(book_id)
-    
+    book = db.session.get(Book, book_id)
+
     if not book:
         return jsonify({"message": "Book not found"}), 404
-    
+
     # Get sales data for this book
-    days = request.args.get('days', 30, type=int)
+    days, start_date, end_date = last_days()
     include_sales = request.args.get('include_sales', 'true').lower() == 'true'
-    
+
     if include_sales:
-        # Calculate date range
-        end_date = datetime.now()
-        start_date = end_date - timedelta(days=days)
-        
         # Get sales data
         sales_data = db.session.query(
             func.sum(OrderDetail.Quantity).label('total_sold')
@@ -137,145 +130,93 @@ def get_book(book_id):
             Edition.BookID == book_id,
             Order.SaleDate.between(start_date, end_date)
         ).scalar() or 0
-        
+
         return jsonify({
             "book": book.to_dict_extended(),
             "sales_data": {
                 "days": days,
-                "total_sold": sales_data
+                "total_sold": int(sales_data)
             }
         }), 200
     else:
         return jsonify({"book": book.to_dict_extended()}), 200
 
 @books_bp.route('/books', methods=['POST'])
-@jwt_required()
 @admin_required
 def create_book():
     """
     Create a new book (admin only)
     """
-    data = request.get_json()
-    
-    # Check if required fields are provided
-    if 'BookID' not in data or 'Title' not in data:
-        return jsonify({"message": "BookID and Title are required"}), 400
-    
-    # Check if book already exists
-    if Book.query.get(data['BookID']):
-        return jsonify({"message": "Book with this ID already exists"}), 400
-    
-    # Create new book
-    book = Book(
-        BookID=data['BookID'],
-        Title=data['Title'],
-        AuthID=data.get('AuthID')
-    )
-    
+    data = json_body()
+    fields = clean_fields(Book, data, ("BookID", "Title", "AuthID"), required=("BookID", "Title"))
+    book = Book(**fields)
     db.session.add(book)
-    
-    # Handle book info if provided
+
     if 'info' in data:
-        info_data = data['info']
-        info = Info(
-            BookID=book.BookID,
-            Genre=info_data.get('Genre'),
-            SeriesID=info_data.get('SeriesID'),
-            VolumeNumber=info_data.get('VolumeNumber'),
-            StaffComment=info_data.get('StaffComment')
-        )
-        db.session.add(info)
-    
-    # Handle editions if provided
-    if 'editions' in data and isinstance(data['editions'], list):
-        for edition_data in data['editions']:
-            if 'ISBN' in edition_data:
-                edition = Edition(
-                    ISBN=edition_data['ISBN'],
-                    BookID=book.BookID,
-                    Formatt=edition_data.get('Format'),
-                    PubID=edition_data.get('PubID'),
-                    PublicationDate=edition_data.get('PublicationDate'),
-                    Pages=edition_data.get('Pages'),
-                    PrintRunSizeK=edition_data.get('PrintRunSizeK'),
-                    Price=edition_data.get('Price')
-                )
-                db.session.add(edition)
-    
+        db.session.add(Info(BookID=book.BookID, **clean_fields(Info, data['info'], INFO_FIELDS)))
+
+    editions = data.get('editions', [])
+    if not isinstance(editions, list):
+        abort(422, "editions must be a list")
+    for edition in editions:
+        if isinstance(edition, dict) and 'Format' in edition:
+            edition = {**edition, "Formatt": edition['Format']}  # the column name carries a typo
+        db.session.add(Edition(BookID=book.BookID, **clean_fields(Edition, edition, EDITION_FIELDS, ("ISBN",))))
+
     db.session.commit()
-    
+
     return jsonify({
         "message": "Book created successfully",
         "book": book.to_dict_extended()
     }), 201
 
 @books_bp.route('/books/<book_id>', methods=['PUT'])
-@jwt_required()
 @admin_required
 def update_book(book_id):
     """
     Update a book (admin only)
     """
-    book = Book.query.get(book_id)
-    
+    book = db.session.get(Book, book_id)
+
     if not book:
         return jsonify({"message": "Book not found"}), 404
-    
-    data = request.get_json()
-    
-    # Update book attributes
-    if 'Title' in data:
-        book.Title = data['Title']
-    if 'AuthID' in data:
-        book.AuthID = data['AuthID']
-    
-    # Update book info if provided
+
+    data = json_body()
+    for name, value in clean_fields(Book, data, ("Title", "AuthID")).items():
+        setattr(book, name, value)
+
     if 'info' in data:
-        info_data = data['info']
-        info = Info.query.get(book_id)
-        
-        if info:
-            if 'Genre' in info_data:
-                info.Genre = info_data['Genre']
-            if 'SeriesID' in info_data:
-                info.SeriesID = info_data['SeriesID']
-            if 'VolumeNumber' in info_data:
-                info.VolumeNumber = info_data['VolumeNumber']
-            if 'StaffComment' in info_data:
-                info.StaffComment = info_data['StaffComment']
-        else:
-            # Create new info if it doesn't exist
-            info = Info(
-                BookID=book.BookID,
-                Genre=info_data.get('Genre'),
-                SeriesID=info_data.get('SeriesID'),
-                VolumeNumber=info_data.get('VolumeNumber'),
-                StaffComment=info_data.get('StaffComment')
-            )
-            db.session.add(info)
-    
+        info_fields = clean_fields(Info, data['info'], INFO_FIELDS)
+        if not book.info:
+            book.info = Info()
+        for name, value in info_fields.items():
+            setattr(book.info, name, value)
+
     db.session.commit()
-    
+
     return jsonify({
         "message": "Book updated successfully",
         "book": book.to_dict_extended()
     }), 200
 
 @books_bp.route('/books/<book_id>', methods=['DELETE'])
-@jwt_required()
 @admin_required
 def delete_book(book_id):
     """
     Delete a book (admin only)
     """
-    book = Book.query.get(book_id)
-    
+    book = db.session.get(Book, book_id)
+
     if not book:
         return jsonify({"message": "Book not found"}), 404
-    
+
+    # Without this check SQLAlchemy would blank the BookID of these rows and leave them orphaned.
+    if book.editions or book.awards or book.ratings or book.checkouts:
+        abort(400, "Cannot delete book with associated editions, awards, ratings or checkouts")
+
     db.session.delete(book)
     db.session.commit()
-    
+
     return jsonify({"message": "Book deleted successfully"}), 200
 
 @books_bp.route('/books/search', methods=['GET'])
@@ -285,38 +226,38 @@ def search_books():
     Optimized to use indexes
     """
     query = request.args.get('q', '')
-    
+
     if not query or len(query) < 2:
         return jsonify({"message": "Search query must be at least 2 characters"}), 400
-    
+
     # Create a union query for better performance
     # Search by title using idx_book_title_ci
     title_query = db.session.query(Book.BookID).filter(
-        func.lower(Book.Title).like(f'%{query.lower()}%')
+        func.lower(Book.Title).contains(query.lower(), autoescape=True)
     )
-    
+
     # Search by author name using author indexes
     author_query = db.session.query(Book.BookID).join(Author).filter(
         or_(
-            func.lower(Author.FirstName).like(f'%{query.lower()}%'),
-            func.lower(Author.LastName).like(f'%{query.lower()}%')
+            func.lower(Author.FirstName).contains(query.lower(), autoescape=True),
+            func.lower(Author.LastName).contains(query.lower(), autoescape=True)
         )
     )
-    
+
     # Search by genre
     genre_query = db.session.query(Book.BookID).join(Info).filter(
-        Info.Genre.ilike(f'%{query}%')
+        Info.Genre.icontains(query, autoescape=True)
     )
-    
+
     # Combine the queries using UNION
     combined_query = title_query.union(author_query, genre_query)
-    
+
     # Get all BookIDs from the combined query
     book_ids = [book_id for (book_id,) in combined_query.all()]
-    
+
     # Finally, get the complete book objects
     books = Book.query.filter(Book.BookID.in_(book_ids)).all()
-    
+
     return jsonify({
         "count": len(books),
         "books": [book.to_dict_extended() for book in books]
@@ -328,11 +269,11 @@ def get_edition(isbn):
     Get a specific edition by ISBN
     Uses the idx_edition_isbn index
     """
-    edition = Edition.query.get(isbn)
-    
+    edition = db.session.get(Edition, isbn)
+
     if not edition:
         return jsonify({"message": "Edition not found"}), 404
-    
+
     return jsonify({
         "edition": edition.to_dict(),
         "book": edition.book.to_dict() if edition.book else None
@@ -349,14 +290,14 @@ def get_series_books(series_id):
     ).order_by(
         Info.VolumeNumber
     ).all()
-    
+
     if not books:
         return jsonify({
             "count": 0,
             "series_id": series_id,
             "books": []
         }), 200
-    
+
     return jsonify({
         "count": len(books),
         "series_id": series_id,
@@ -373,25 +314,25 @@ def get_editions():
     format = request.args.get('format')
     publisher_id = request.args.get('publisher_id')
     max_price = request.args.get('max_price', type=float)
-    
+
     query = Edition.query
-    
+
     # Apply filters using indexes where available
     if book_id:
         # Uses idx_edition_bookid
         query = query.filter(Edition.BookID == book_id)
-    
+
     if format:
-        query = query.filter(Edition.Formatt.ilike(f'%{format}%'))
-    
+        query = query.filter(Edition.Formatt.icontains(format, autoescape=True))
+
     if publisher_id:
         query = query.filter(Edition.PubID == publisher_id)
-    
+
     if max_price is not None:
         query = query.filter(Edition.Price <= max_price)
-    
+
     editions = query.all()
-    
+
     return jsonify({
         "count": len(editions),
         "editions": [edition.to_dict() for edition in editions]

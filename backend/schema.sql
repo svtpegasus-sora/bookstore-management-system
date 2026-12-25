@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS award (
 
 CREATE TABLE IF NOT EXISTS orders (
     OrderID VARCHAR(30) PRIMARY KEY,
-    SaleDate DATE,
+    SaleDate DATE NOT NULL,
     INDEX idx_orders_saledate (SaleDate),
     INDEX idx_orders_date_id (SaleDate, OrderID),
     FULLTEXT INDEX idx_orders_orderid_fulltext (OrderID) WITH PARSER ngram
@@ -107,8 +107,9 @@ CREATE TABLE IF NOT EXISTS orderdetails (
     ISBN VARCHAR(20),
     Quantity INT NOT NULL DEFAULT 1,
     PRIMARY KEY (OrderID, ItemID),
-    CONSTRAINT orderdetails_ibfk_1 FOREIGN KEY (OrderID) REFERENCES orders(OrderID) ON DELETE CASCADE,
+    FOREIGN KEY (OrderID) REFERENCES orders(OrderID) ON DELETE CASCADE,
     FOREIGN KEY (ISBN) REFERENCES edition(ISBN),
+    CONSTRAINT chk_quantity_positive CHECK (Quantity > 0),
     INDEX idx_orderdetails_orderid (OrderID),
     INDEX idx_orderdetails_isbn (ISBN)
 );

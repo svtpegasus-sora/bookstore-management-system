@@ -1,39 +1,29 @@
-import os
-import sys
-from flask import Flask
-from config import Config
-from models import db
-from models.user import User
+"""Create the admin and staff accounts, or reset their passwords if they already exist."""
+from app import create_app
+from config import require_env
+from models import User, db
+from models.user import MAX_PASSWORD_BYTES
 
-# Ensure the correct path is added to the Python path
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+ACCOUNTS = [
+    ("admin", "admin@example.com", "admin", "ADMIN_PASSWORD"),
+    ("user", "user@example.com", "user", "STAFF_PASSWORD"),
+]
 
-# Create a Flask application
-app = Flask(__name__)
-app.config.from_object(Config)
-
-# Initialize the database
-db.init_app(app)
 
 def seed_users():
-    """
-    Seed the database with initial admin and user accounts.
-    """
-    with app.app_context():
-        # Create admin user
-        admin_user = User.query.filter_by(username='admin').first()
-        if not admin_user:
-            admin_user = User(username='admin', email='admin@example.com', password='admin123', role='admin')
-            db.session.add(admin_user)
+    for username, email, role, variable in ACCOUNTS:
+        password = require_env(variable, min_length=12)
+        if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+            raise RuntimeError(f"{variable} must be at most {MAX_PASSWORD_BYTES} bytes long.")
+        user = User.query.filter_by(username=username).first()
+        if user:
+            user.set_password(password)
+        else:
+            db.session.add(User(username=username, email=email, password=password, role=role))
+    db.session.commit()
 
-        # Create regular user
-        regular_user = User.query.filter_by(username='user').first()
-        if not regular_user:
-            regular_user = User(username='user', email='user@example.com', password='user123')
-            db.session.add(regular_user)
-
-        db.session.commit()
-        print("Users seeded successfully.")
 
 if __name__ == "__main__":
-    seed_users()
+    with create_app().app_context():
+        seed_users()
+    print("Users seeded successfully.")

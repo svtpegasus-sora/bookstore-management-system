@@ -1,33 +1,30 @@
-from flask import jsonify, request
-from flask_jwt_extended import verify_jwt_in_request, get_jwt_identity
 from functools import wraps
-from models import User
+
+from flask import abort, request
+from flask_jwt_extended import current_user
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+
+limiter = Limiter(key_func=get_remote_address)
+
 
 def admin_required(fn):
-    """
-    Decorator function to check if the user has admin privileges
-    """
+    """Allow admins only. The login itself is checked for every request in app.py."""
     @wraps(fn)
     def wrapper(*args, **kwargs):
-        verify_jwt_in_request()
-        identity = get_jwt_identity()
-        user = User.query.get(identity)
-        
-        if user and user.role == 'admin':
-            return fn(*args, **kwargs)
-        else:
-            return jsonify({"message": "Admin privileges required"}), 403
-    
+        if current_user.role != "admin":
+            abort(403, "Admin privileges required")
+        return fn(*args, **kwargs)
+
     return wrapper
 
-def get_current_user():
-    """
-    Helper function to get the current authenticated user
-    """
-    try:
-        verify_jwt_in_request()
-        identity = get_jwt_identity()
-        user = User.query.get(identity)
-        return user
-    except:
-        return None
+
+def login_key():
+    """Address plus username, so that one user's typos do not lock out a whole shop."""
+    data = request.get_json(silent=True)
+    username = data.get("username") if isinstance(data, dict) else None
+    return f"{get_remote_address()}|{str(username).casefold()}"
+
+
+def is_failed_login(response):
+    return response.status_code == 401

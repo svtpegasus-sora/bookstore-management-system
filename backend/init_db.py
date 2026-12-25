@@ -9,7 +9,7 @@ from config import Config
 
 def init_db():
     url = make_url(Config.SQLALCHEMY_DATABASE_URI)
-    with create_engine(url.set(database=None)).begin() as connection:
+    with create_engine(url.set(database="")).begin() as connection:
         connection.exec_driver_sql(f"CREATE DATABASE IF NOT EXISTS `{url.database}`")
 
     lines = (Path(__file__).parent / "schema.sql").read_text(encoding="utf-8").splitlines()

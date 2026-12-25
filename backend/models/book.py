@@ -2,26 +2,26 @@ from . import db
 
 class Book(db.Model):
     __tablename__ = 'book'
-    
+
     BookID = db.Column(db.String(10), primary_key=True)
     Title = db.Column(db.String(255), nullable=False)
     AuthID = db.Column(db.String(10), db.ForeignKey('author.AuthID'))
-    
+
     # Relationships
     author = db.relationship('Author', back_populates='books')
     editions = db.relationship('Edition', back_populates='book')
-    info = db.relationship('Info', back_populates='book', uselist=False)
+    info = db.relationship('Info', back_populates='book', uselist=False, cascade='all, delete-orphan')
     awards = db.relationship('Award', back_populates='book')
     ratings = db.relationship('Rating', back_populates='book')
     checkouts = db.relationship('Checkout', back_populates='book')
-    
+
     def to_dict(self):
         return {
             'BookID': self.BookID,
             'Title': self.Title,
             'AuthID': self.AuthID
         }
-    
+
     def to_dict_extended(self):
         return {
             **self.to_dict(),
@@ -32,7 +32,7 @@ class Book(db.Model):
 
 class Edition(db.Model):
     __tablename__ = 'edition'
-    
+
     ISBN = db.Column(db.String(20), primary_key=True)
     BookID = db.Column(db.String(10), db.ForeignKey('book.BookID'))
     Formatt = db.Column(db.String(50))
@@ -41,12 +41,12 @@ class Edition(db.Model):
     Pages = db.Column(db.Integer)
     PrintRunSizeK = db.Column(db.Integer)
     Price = db.Column(db.DECIMAL(6, 2))
-    
+
     # Relationships
     book = db.relationship('Book', back_populates='editions')
     publisher = db.relationship('Publisher', back_populates='editions')
     order_details = db.relationship('OrderDetail', back_populates='edition')
-    
+
     def to_dict(self):
         return {
             'ISBN': self.ISBN,
@@ -61,17 +61,17 @@ class Edition(db.Model):
 
 class Info(db.Model):
     __tablename__ = 'info'
-    
+
     BookID = db.Column(db.String(10), db.ForeignKey('book.BookID'), primary_key=True)
     Genre = db.Column(db.String(50))
     SeriesID = db.Column(db.String(20), db.ForeignKey('series.SeriesID'))
     VolumeNumber = db.Column(db.Integer)
     StaffComment = db.Column(db.Text)
-    
+
     # Relationships
     book = db.relationship('Book', back_populates='info')
     series = db.relationship('Series', back_populates='books')
-    
+
     def to_dict(self):
         return {
             'BookID': self.BookID,

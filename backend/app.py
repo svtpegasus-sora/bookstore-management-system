@@ -1,73 +1,78 @@
-from flask import Flask, jsonify
-from flask_cors import CORS
-from flask_jwt_extended import JWTManager
+import json
+
+from flask import Flask, jsonify, request
+from flask_jwt_extended import JWTManager, verify_jwt_in_request
+from sqlalchemy.exc import IntegrityError
+from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
+
 from config import Config
-from models import db
+from models import User, db
+from routes import register_routes
+from utils.auth import limiter
+
+# Every other endpoint needs a login, so a new route is private unless it is listed here.
+PUBLIC_ENDPOINTS = {"test_route", "auth.login", "auth.logout"}
+
 
 def create_app(config_class=Config):
-    # Initialize Flask app
-    app = Flask(__name__)
-    app.config.from_object(Config)
-
-    # Enhanced CORS configuration 
-    cors = CORS(app, 
-        resources={r"/api/*": {
-            "origins": ["http://localhost:3000"],
-            "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-            "allow_headers": ["Content-Type", "Authorization"],
-            "expose_headers": ["Content-Type", "Authorization"],
-            "supports_credentials": True
-        }}
-    )
+    app = Flask(__name__, static_folder=None)
+    app.config.from_object(config_class)
+    if app.config["TRUSTED_PROXY_COUNT"]:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=app.config["TRUSTED_PROXY_COUNT"])
 
     db.init_app(app)
+    limiter.init_app(app)
+    register_jwt(app)
+    register_error_handlers(app)
+    register_routes(app)
 
-    # Add a test route to verify API is accessible
-    @app.route('/api/v1/test', methods=['GET'])
+    @app.route("/api/v1/test", methods=["GET"])
     def test_route():
         return jsonify({"message": "API is working!"}), 200
 
-    # Initialize extensions
-
-    jwt = JWTManager(app)
-
-    # Import and register blueprints
-    from routes.auth import auth_bp
-    from routes.books import books_bp
-    from routes.authors import authors_bp
-    from routes.orders import orders_bp
-    from routes.publishers import publishers_bp
-
-    # Register blueprints with the API prefix from Config
-    app.register_blueprint(auth_bp, url_prefix=Config.API_PREFIX)
-    app.register_blueprint(books_bp, url_prefix=Config.API_PREFIX)
-    app.register_blueprint(authors_bp, url_prefix=Config.API_PREFIX)
-    app.register_blueprint(orders_bp, url_prefix=Config.API_PREFIX)
-    app.register_blueprint(publishers_bp, url_prefix=Config.API_PREFIX)
-
-    # Add error handler for debugging
-    @app.errorhandler(Exception)
-    def handle_error(e):
-        print(f"Error: {str(e)}")
-
-        # CORS or credential-related issues
-        if hasattr(e, "code") and e.code == 403:
-            return jsonify({"message": "Forbidden: CORS or credential error"}), 403
-        
-        return jsonify({"message": f"Server error: {str(e)}"}), 500
-
-    if __name__ == "__main__":
-        # Print all registered routes for debugging
-        print("\nRegistered routes:")
-        for rule in app.url_map.iter_rules():
-            print(f"{rule} - {rule.methods}")
-        print()
-        
-        # Run the app
-        app.run(host="0.0.0.0", port=5000, debug=True)
+    @app.before_request
+    def require_login():
+        if request.endpoint and request.endpoint not in PUBLIC_ENDPOINTS:
+            verify_jwt_in_request()
 
     return app
 
-if __name__ == '__main__':
-    app = create_app()
-    app.run(debug=True)
+
+def register_jwt(app):
+    jwt = JWTManager(app)
+
+    # Loading the user on every request means a deleted or demoted account loses access at once.
+    @jwt.user_lookup_loader
+    def load_user(_header, payload):
+        return db.session.get(User, int(payload["sub"]))
+
+    @jwt.invalid_token_loader
+    def invalid_token(_reason):
+        return jsonify({"message": "Invalid session, please log in again"}), 401
+
+
+def register_error_handlers(app):
+    @app.errorhandler(HTTPException)
+    def handle_http_error(error):
+        response = error.get_response()  # keeps headers such as Allow
+        response.data = json.dumps({"message": error.description})
+        response.content_type = "application/json"
+        return response
+
+    @app.errorhandler(IntegrityError)
+    def handle_conflict(error):
+        db.session.rollback()
+        app.logger.warning("Integrity error: %s", error.orig)
+        return jsonify({"message": "The ID already exists, or a referenced record does not"}), 409
+
+    @app.errorhandler(Exception)
+    def handle_unexpected_error(error):
+        db.session.rollback()
+        app.logger.exception("Unhandled error")
+        return jsonify({"message": "Internal server error"}), 500
+
+
+if __name__ == "__main__":
+    # Development server: localhost only. Run "flask run --debug" for auto-reload.
+    create_app().run(port=5000)

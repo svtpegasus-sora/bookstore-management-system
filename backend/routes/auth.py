@@ -1,59 +1,47 @@
-from flask import Blueprint, request, jsonify
-from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identity
-from models import db, User
-from utils.auth import admin_required
+from flask import Blueprint, abort, jsonify
+from flask_jwt_extended import create_access_token, current_user, set_access_cookies, unset_jwt_cookies
+
+from models import User
+from utils.auth import admin_required, is_failed_login, limiter, login_key
+from utils.validation import json_body
 
 auth_bp = Blueprint('auth', __name__)
 
+
 @auth_bp.route('/auth/login', methods=['POST'])
+@limiter.limit("5 per 15 minutes", key_func=login_key, deduct_when=is_failed_login,
+               error_message="Too many failed logins. Try again in 15 minutes.")
+@limiter.limit("50 per 15 minutes", deduct_when=is_failed_login,
+               error_message="Too many failed logins. Try again in 15 minutes.")
 def login():
-    """
-    Login user and return access token
-    """
-    data = request.get_json()
-    
-    # Check if credentials are provided
-    if 'username' not in data or 'password' not in data:
-        return jsonify({"message": "Username and password are required"}), 400
-    
-    # Find user by username
-    user = User.query.filter_by(username=data['username']).first()
-    
-    # Check if user exists and password is correct
-    if not user or not user.check_password(data['password']):
+    """Check the credentials and store the token in an HttpOnly cookie, out of reach of scripts."""
+    data = json_body()
+    username, password = data.get('username'), data.get('password')
+    if not isinstance(username, str) or not isinstance(password, str):
+        abort(400, "Username and password are required")
+
+    user = User.query.filter_by(username=username).first()
+    if not User.password_matches(user, password):
         return jsonify({"message": "Invalid credentials"}), 401
-    
-    # Create access token with user.id converted to string
-    access_token = create_access_token(identity=str(user.id))
-    
-    return jsonify({
-        "message": "Login successful",
-        "access_token": access_token,
-        "user": user.to_dict()
-    }), 200
+
+    response = jsonify({"message": "Login successful", "user": user.to_dict()})
+    set_access_cookies(response, create_access_token(identity=str(user.id)))
+    return response
+
+
+@auth_bp.route('/auth/logout', methods=['POST'])
+def logout():
+    response = jsonify({"message": "Logged out"})
+    unset_jwt_cookies(response)
+    return response
+
 
 @auth_bp.route('/auth/me', methods=['GET'])
-@jwt_required()
-def get_current_user():
-    """
-    Get current authenticated user's information
-    """
-    current_user_id = get_jwt_identity()
-    # Convert string ID back to integer if your database expects integer IDs
-    user_id = int(current_user_id) if current_user_id.isdigit() else current_user_id
-    user = User.query.get(user_id)
-    
-    if not user:
-        return jsonify({"message": "User not found"}), 404
-    
-    return jsonify({"user": user.to_dict()}), 200
+def me():
+    return jsonify({"user": current_user.to_dict()}), 200
+
 
 @auth_bp.route('/auth/users', methods=['GET'])
-@jwt_required()
 @admin_required
 def get_all_users():
-    """
-    Get all users (admin only)
-    """
-    users = User.query.all()
-    return jsonify({"users": [user.to_dict() for user in users]}), 200
+    return jsonify({"users": [user.to_dict() for user in User.query.all()]}), 200
