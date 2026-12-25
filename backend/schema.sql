@@ -1,4 +1,5 @@
 -- Single source of truth for the schema. Applied by init_db.py; never drops anything.
+-- Why each index exists: docs/query-performance.md.
 -- Table names are lowercase because MySQL on Linux treats them as case-sensitive.
 
 CREATE TABLE IF NOT EXISTS author (
@@ -7,9 +8,7 @@ CREATE TABLE IF NOT EXISTS author (
     LastName VARCHAR(50),
     Birthday DATE,
     CountryOfResidence VARCHAR(50),
-    HrsWritingPerDay INT,
-    INDEX idx_author_firstname_ci ((LOWER(FirstName))),
-    INDEX idx_author_lastname_ci ((LOWER(LastName)))
+    HrsWritingPerDay INT
 );
 
 CREATE TABLE IF NOT EXISTS publisher (
@@ -34,9 +33,7 @@ CREATE TABLE IF NOT EXISTS book (
     Title VARCHAR(255),
     AuthID VARCHAR(10),
     FOREIGN KEY (AuthID) REFERENCES author(AuthID),
-    INDEX idx_book_authid (AuthID),
-    INDEX idx_book_title_ci ((LOWER(Title))),
-    INDEX idx_book_title_authid (Title, AuthID)
+    INDEX idx_book_authid (AuthID)
 );
 
 CREATE TABLE IF NOT EXISTS edition (
@@ -50,7 +47,6 @@ CREATE TABLE IF NOT EXISTS edition (
     Price DECIMAL(6,2),
     FOREIGN KEY (BookID) REFERENCES book(BookID),
     FOREIGN KEY (PubID) REFERENCES publisher(PubID),
-    INDEX idx_edition_isbn (ISBN),
     INDEX idx_edition_bookid (BookID)
 );
 
@@ -62,7 +58,6 @@ CREATE TABLE IF NOT EXISTS info (
     StaffComment TEXT,
     FOREIGN KEY (BookID) REFERENCES book(BookID),
     FOREIGN KEY (SeriesID) REFERENCES series(SeriesID),
-    INDEX idx_info_bookid (BookID),
     INDEX idx_info_seriesid (SeriesID)
 );
 
@@ -71,8 +66,7 @@ CREATE TABLE IF NOT EXISTS checkouts (
     CheckoutMonth INT,
     NumberOfCheckouts INT,
     PRIMARY KEY (BookID, CheckoutMonth),
-    FOREIGN KEY (BookID) REFERENCES book(BookID),
-    INDEX idx_checkouts_bookid (BookID)
+    FOREIGN KEY (BookID) REFERENCES book(BookID)
 );
 
 CREATE TABLE IF NOT EXISTS ratings (
@@ -81,8 +75,7 @@ CREATE TABLE IF NOT EXISTS ratings (
     Rating INT,
     ReviewerID INT,
     FOREIGN KEY (BookID) REFERENCES book(BookID),
-    INDEX idx_ratings_bookid (BookID),
-    INDEX idx_ratings_reviewerid (ReviewerID)
+    INDEX idx_ratings_bookid (BookID)
 );
 
 CREATE TABLE IF NOT EXISTS award (
@@ -96,9 +89,7 @@ CREATE TABLE IF NOT EXISTS award (
 CREATE TABLE IF NOT EXISTS orders (
     OrderID VARCHAR(30) PRIMARY KEY,
     SaleDate DATE NOT NULL,
-    INDEX idx_orders_saledate (SaleDate),
-    INDEX idx_orders_date_id (SaleDate, OrderID),
-    FULLTEXT INDEX idx_orders_orderid_fulltext (OrderID) WITH PARSER ngram
+    INDEX idx_orders_date_id (SaleDate, OrderID)
 );
 
 CREATE TABLE IF NOT EXISTS orderdetails (
@@ -110,8 +101,7 @@ CREATE TABLE IF NOT EXISTS orderdetails (
     FOREIGN KEY (OrderID) REFERENCES orders(OrderID) ON DELETE CASCADE,
     FOREIGN KEY (ISBN) REFERENCES edition(ISBN),
     CONSTRAINT chk_quantity_positive CHECK (Quantity > 0),
-    INDEX idx_orderdetails_orderid (OrderID),
-    INDEX idx_orderdetails_isbn (ISBN)
+    INDEX idx_orderdetails_isbn_quantity (ISBN, Quantity)
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -120,6 +110,5 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(120) NOT NULL UNIQUE,
     password_hash VARCHAR(256) NOT NULL,
     role VARCHAR(20) DEFAULT 'user',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_users_role (role)
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

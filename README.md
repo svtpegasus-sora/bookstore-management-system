@@ -50,14 +50,7 @@ The schema is built around five core entities: **Account** (Admin/Staff), **Orde
 
 ### Indexing Strategy
 
-To keep search and filtering fast at scale, the database uses targeted indexes:
-
-- **Full-text index** on `OrderID` for efficient text-based order search
-- **Date indexes** — single-column on `SaleDate`, plus a composite `(SaleDate, OrderID)` index for combined date + ordering queries
-- **Case-insensitive indexes** on `Book.Title` and `Author.LastName` for title/author search regardless of capitalization
-- **Foreign key indexes** on `OrderDetails(OrderID, ISBN)` for fast joins between orders and book editions
-
-All filtering, searching, and pagination are handled server-side — only the requested page of data is transferred to the client, and queries are ordered using the composite index before pagination is applied, keeping memory usage and response times consistent regardless of dataset size.
+Every index in `backend/schema.sql` was measured on 1,000,000 orders. [docs/query-performance.md](docs/query-performance.md) has the timings before and after, the query plans, and the reason each index was kept, added or dropped.
 
 ## Getting Started
 
