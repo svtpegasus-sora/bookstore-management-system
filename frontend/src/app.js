@@ -12,7 +12,11 @@ import Layout from './components/Layout';
 
 // Protected route component
 const ProtectedRoute = ({ children }) => {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return <p role="status">Checking authentication...</p>;
+  }
   
   if (!user) {
     return <Navigate to="/login" replace />;

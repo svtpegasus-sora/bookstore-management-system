@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import api from '../services/api';
 
 const AuthContext = createContext();
@@ -10,63 +10,41 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Check if user is logged in on page load
-    const token = localStorage.getItem('token');
-    
-    if (token) {
-      api.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-      
-      // Try to get current user info
-      api.get('/api/v1/auth/me')
-        .then(response => {
-          setUser(response.data.user);
-        })
-        .catch(() => {
-          // If token is invalid, remove it
-          localStorage.removeItem('token');
-          delete api.defaults.headers.common['Authorization'];
-        })
-        .finally(() => {
-          setLoading(false);
-        });
-    } else {
-      setLoading(false);
-    }
+    // Any 401 means that the session is over. ProtectedRoute then shows the login page.
+    const interceptor = api.interceptors.response.use(undefined, (error) => {
+      if (error.response?.status === 401) setUser(null);
+      return Promise.reject(error);
+    });
+
+    api.get('/auth/me')
+      .then((response) => setUser(response.data.user))
+      .catch(() => {}) // not logged in
+      .finally(() => setLoading(false));
+
+    return () => api.interceptors.response.eject(interceptor);
   }, []);
 
   const login = async (username, password) => {
     try {
-      const response = await api.post('/api/v1/auth/login', { username, password });
-      const { access_token, user } = response.data;
-      
-      localStorage.setItem('token', access_token);
-      api.defaults.headers.common['Authorization'] = `Bearer ${access_token}`;
-      setUser(user);
-      
+      const response = await api.post('/auth/login', { username, password });
+      setUser(response.data.user);
       return { success: true };
     } catch (error) {
-      return { 
-        success: false, 
+      return {
+        success: false,
         message: error.response?.data?.message || 'Login failed'
       };
     }
   };
 
-  const logout = () => {
-    localStorage.removeItem('token');
-    delete api.defaults.headers.common['Authorization'];
+  // Only the server can delete an HttpOnly cookie, so stay logged in if it cannot be reached.
+  const logout = async () => {
+    await api.post('/auth/logout');
     setUser(null);
   };
 
-  const value = {
-    user,
-    loading,
-    login,
-    logout
-  };
-
   return (
-    <AuthContext.Provider value={value}>
+    <AuthContext.Provider value={{ user, loading, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

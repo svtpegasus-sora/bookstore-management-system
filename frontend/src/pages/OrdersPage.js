@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
+import { formatDate } from '../utils/formatDate';
 
 const OrdersPage = () => {
   const [orders, setOrders] = useState([]);
@@ -46,12 +47,15 @@ const OrdersPage = () => {
         // Clear refresh flag to prevent continuous refreshing
         navigate(location.pathname, { replace: true, state: {} });
       }
-      fetchOrders();
+      const controller = new AbortController();
+      fetchOrders(controller.signal);
+      return () => controller.abort(); // drop the answer to an older search
     }
   }, [user, location.state, currentPage, perPage, searchTerm, searchType, activeDateFilter]);
 
-  const fetchOrders = async () => {
+  const fetchOrders = async (signal) => {
     setLoading(true);
+    setError('');
     try {
       // Build query parameters based on filters
       const params = new URLSearchParams();
@@ -82,7 +86,7 @@ const OrdersPage = () => {
       }
       
       // Use the optimized search endpoint with server-side filtering and pagination
-      const response = await api.get('/api/v1/orders/search', { params });
+      const response = await api.get('/orders/search', { params, signal });
       
       // Process the orders to calculate total price
       const processedOrders = (response.data.orders || []).map(order => {
@@ -110,13 +114,10 @@ const OrdersPage = () => {
       }
       
     } catch (err) {
-      console.error('Error fetching orders:', err);
+      if (signal.aborted) return;
       
       if (err.response) {
-        if (err.response.status === 401) {
-          setError('Your session has expired. Please log in again.');
-          setTimeout(() => navigate('/login'), 2000);
-        } else if (err.response.status === 422) {
+        if (err.response.status === 422) {
           const errorMsg = err.response.data?.message || '';
           if (errorMsg.includes('Invalid date format')) {
             setError('Invalid date format. Please select another date or clear the filter.');
@@ -130,8 +131,18 @@ const OrdersPage = () => {
         setError('Network error. Please check your connection.');
       }
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
+  };
+
+  const handleSearchTermChange = (term) => {
+    setSearchTerm(term);
+    setCurrentPage(1); // The new result may have fewer pages
+  };
+
+  const removeDateFilter = () => {
+    setActiveDateFilter({ type: 'none', singleDate: '', startDate: '', endDate: '' });
+    setCurrentPage(1);
   };
 
   const handleSearch = (e) => {
@@ -260,9 +271,9 @@ const OrdersPage = () => {
 
   const getDateFilterDisplay = () => {
     if (activeDateFilter.type === 'single' && activeDateFilter.singleDate) {
-      return new Date(activeDateFilter.singleDate).toLocaleDateString();
+      return formatDate(activeDateFilter.singleDate);
     } else if (activeDateFilter.type === 'range' && activeDateFilter.startDate && activeDateFilter.endDate) {
-      return `${new Date(activeDateFilter.startDate).toLocaleDateString()} - ${new Date(activeDateFilter.endDate).toLocaleDateString()}`;
+      return `${formatDate(activeDateFilter.startDate)} - ${formatDate(activeDateFilter.endDate)}`;
     } else {
       return 'All Dates';
     }
@@ -342,7 +353,7 @@ const OrdersPage = () => {
                   placeholder={`Search by ${getSearchTypeLabel()}`}
                   className="w-full pl-3 pr-10 py-2 border border-gray-300 rounded-md"
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onChange={(e) => handleSearchTermChange(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       handleSearch(e);
@@ -450,7 +461,7 @@ const OrdersPage = () => {
                 {getSearchTypeLabel()}: {searchTerm}
                 <button 
                   className="ml-1 text-gray-500 hover:text-gray-700"
-                  onClick={() => setSearchTerm('')}
+                  onClick={() => handleSearchTermChange('')}
                 >
                   ×
                 </button>
@@ -458,10 +469,10 @@ const OrdersPage = () => {
             )}
             {activeDateFilter.type === 'single' && activeDateFilter.singleDate && (
               <span className="mr-2 mb-1 bg-gray-100 px-2 py-1 rounded">
-                Date: {new Date(activeDateFilter.singleDate).toLocaleDateString()}
+                Date: {formatDate(activeDateFilter.singleDate)}
                 <button 
                   className="ml-1 text-gray-500 hover:text-gray-700"
-                  onClick={() => setActiveDateFilter({...activeDateFilter, type: 'none', singleDate: ''})}
+                  onClick={removeDateFilter}
                 >
                   ×
                 </button>
@@ -469,10 +480,10 @@ const OrdersPage = () => {
             )}
             {activeDateFilter.type === 'range' && activeDateFilter.startDate && activeDateFilter.endDate && (
               <span className="mr-2 mb-1 bg-gray-100 px-2 py-1 rounded">
-                Date Range: {new Date(activeDateFilter.startDate).toLocaleDateString()} - {new Date(activeDateFilter.endDate).toLocaleDateString()}
+                Date Range: {formatDate(activeDateFilter.startDate)} - {formatDate(activeDateFilter.endDate)}
                 <button 
                   className="ml-1 text-gray-500 hover:text-gray-700"
-                  onClick={() => setActiveDateFilter({...activeDateFilter, type: 'none', startDate: '', endDate: ''})}
+                  onClick={removeDateFilter}
                 >
                   ×
                 </button>
@@ -573,7 +584,7 @@ const OrdersPage = () => {
                           order.OrderDetails?.length || 0}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                        {order.SaleDate && new Date(order.SaleDate).toLocaleDateString()}
+                        {order.SaleDate && formatDate(order.SaleDate)}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                         {/* Use the pre-calculated total price that accounts for quantity */}

@@ -26,7 +26,8 @@ module.exports = {
   },
   devServer: {
     historyApiFallback: true,
-    port: 3000
+    port: 3000,
+    proxy: [{ context: ['/api'], target: 'http://127.0.0.1:5000' }]
   },
   plugins: [
     new HtmlWebpackPlugin({
