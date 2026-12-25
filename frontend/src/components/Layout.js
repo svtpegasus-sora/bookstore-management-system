@@ -14,59 +14,37 @@ const Layout = () => {
     }
   };
 
-  const navLinkClass = ({ isActive }) => 
-    `flex items-center px-4 py-3 text-gray-700 hover:bg-gray-100 ${isActive ? 'bg-gray-100' : ''}`;
-
   return (
-    <div className="flex h-screen bg-gray-50">
-      {/* Sidebar */}
-      <div className="w-64 bg-white shadow-md">
-        <div className="p-4 border-b">
-          <h1 className="text-xl font-semibold text-blue-400">BookStore</h1>
-        </div>
-        <nav className="mt-4">
-          <NavLink to="/" className={navLinkClass} end>
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
-              <path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z" />
-            </svg>
-            Dashboard
-          </NavLink>
-          <NavLink to="/orders" className={navLinkClass}>
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
-              <path d="M9 2a1 1 0 000 2h2a1 1 0 100-2H9z" />
-              <path fillRule="evenodd" d="M4 5a2 2 0 012-2 3 3 0 003 3h2a3 3 0 003-3 2 2 0 012 2v11a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm3 4a1 1 0 000 2h.01a1 1 0 100-2H7zm3 0a1 1 0 000 2h3a1 1 0 100-2h-3zm-3 4a1 1 0 100 2h.01a1 1 0 100-2H7zm3 0a1 1 0 100 2h3a1 1 0 100-2h-3z" clipRule="evenodd" />
-            </svg>
-            Order
-          </NavLink>
-        </nav>
-      </div>
-
-      {/* Main content */}
-      <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Top navigation */}
-        <header className="bg-white shadow-sm">
-          <div className="flex items-center justify-between px-6 py-3">
-
-            <div className="flex items-center">
-              <div className="mr-4 text-sm text-gray-600">
-                {user?.username}
-              </div>
-              <button 
-                onClick={handleLogout}
-                className="text-sm text-gray-600 hover:text-gray-900"
-              >
-                Logout
-              </button>
-            </div>
+    <>
+      <header className="border-b border-stone-200 bg-white">
+        <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-4 sm:gap-8 sm:px-6">
+          <span className="font-semibold text-accent">BookStore</span>
+          <nav aria-label="Main" className="flex h-full">
+            <NavLink
+              to="/orders"
+              className={({ isActive }) =>
+                `flex items-center border-b-2 px-1 text-sm font-medium ${
+                  isActive ? 'border-accent text-stone-900' : 'border-transparent text-stone-600 hover:text-stone-900'
+                }`}
+            >
+              Orders
+            </NavLink>
+          </nav>
+          <div className="ml-auto flex items-center gap-3 text-sm">
+            <span className="text-stone-700">
+              <span className="max-sm:sr-only">{user.username}</span>
+              <span className="ml-2 rounded bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent-strong">
+                {user.role === 'admin' ? 'Admin' : 'Staff'}
+              </span>
+            </span>
+            <button type="button" onClick={handleLogout} className="btn h-9 px-3">Logout</button>
           </div>
-        </header>
-
-        {/* Page content */}
-        <main className="flex-1 overflow-auto bg-gray-50 p-6">
-          <Outlet />
-        </main>
-      </div>
-    </div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
+        <Outlet />
+      </main>
+    </>
   );
 };
 

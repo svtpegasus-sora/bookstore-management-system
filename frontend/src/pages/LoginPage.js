@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Navigate } from 'react-router-dom';
+import Alert from '../components/Alert';
 import { useAuth } from '../contexts/AuthContext';
 
 const LoginPage = () => {
@@ -7,93 +8,59 @@ const LoginPage = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  
   const { login, user } = useAuth();
-  const navigate = useNavigate();
 
-  // If already logged in, redirect to dashboard
-  if (user) {
-    return <Navigate to="/" replace />;
-  }
+  if (user) return <Navigate to="/orders" replace />;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
-    if (!username || !password) {
-      setError('Username and password are required');
-      return;
-    }
-    
     setLoading(true);
     setError('');
-    
-    try {
-      const result = await login(username, password);
-      
-      if (result.success) {
-        navigate('/');
-      } else {
-        setError(result.message);
-      }
-    } catch (err) {
-      setError('An error occurred during login');
-    } finally {
+    const result = await login(username, password);
+    if (!result.success) {
+      setError(result.message);
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100">
-      <div className="bg-white p-8 rounded-lg shadow-md w-full max-w-md">
-        <h1 className="text-2xl font-bold text-center text-blue-500 mb-6">BookStore Login</h1>
-        
-        {error && (
-          <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
-            {error}
-          </div>
-        )}
-        
+    <main className="flex min-h-screen items-center justify-center px-4">
+      <div className="card w-full max-w-sm p-6 sm:p-8">
+        <p className="text-sm font-semibold text-accent">BookStore</p>
+        <h1 className="mb-6 mt-1 text-xl font-semibold">Log in to manage orders</h1>
+
+        {error && <Alert>{error}</Alert>}
+
         <form onSubmit={handleSubmit}>
-          <div className="mb-4">
-            <label className="block text-gray-700 text-sm font-bold mb-2" htmlFor="username">
-              Username
-            </label>
-            <input
-              id="username"
-              type="text"
-              className="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Enter your username"
-            />
-          </div>
-          
-          <div className="mb-6">
-            <label className="block text-gray-700 text-sm font-bold mb-2" htmlFor="password">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              className="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
-            />
-          </div>
-          
-          <div className="flex items-center justify-between">
-            <button
-              type="submit"
-              className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline w-full"
-              disabled={loading}
-            >
-              {loading ? 'Logging in...' : 'Login'}
-            </button>
-          </div>
+          <label className="label" htmlFor="username">Username</label>
+          <input
+            id="username"
+            className="field mb-4"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoComplete="username"
+            autoCapitalize="none"
+            autoFocus
+            required
+          />
+
+          <label className="label" htmlFor="password">Password</label>
+          <input
+            id="password"
+            type="password"
+            className="field mb-6"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            required
+          />
+
+          <button type="submit" className="btn btn-primary w-full" disabled={loading}>
+            {loading ? 'Logging in…' : 'Login'}
+          </button>
         </form>
       </div>
-    </div>
+    </main>
   );
 };
 

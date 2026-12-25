@@ -1,43 +1,39 @@
 import { Link } from 'react-router-dom';
-import { formatDate } from '../../utils/formatDate';
+import { formatDate, formatMoney } from '../../utils/format';
 
-const COLUMNS = ['Order ID', 'Items', 'Date', 'Total Price', 'Order Details'];
-const CELL = 'px-6 py-4 whitespace-nowrap text-sm text-gray-900';
+const NUMBER = 'cell text-right tabular-nums';
 
-const OrdersTable = ({ orders }) => (
-  <div className="overflow-x-auto">
-    <table className="min-w-full">
-      <thead className="bg-gray-50">
-        <tr>
-          {COLUMNS.map((column) => (
-            <th key={column} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-              {column}
-            </th>
-          ))}
+const LoadingRows = () => Array.from({ length: 10 }, (_, row) => (
+  <tr key={row}>
+    <td className="cell" colSpan={4}><div className="h-5 animate-pulse rounded bg-stone-200 motion-reduce:animate-none" /></td>
+  </tr>
+));
+
+// orders is null until the first answer arrives. Later answers replace the rows in place.
+const OrdersTable = ({ orders, loading }) => (
+  <table className="w-full text-sm" aria-busy={loading}>
+    <caption className="sr-only">Orders, oldest first</caption>
+    <thead className="table-head">
+      <tr>
+        <th scope="col" className="cell">Order ID</th>
+        <th scope="col" className="cell">Date</th>
+        <th scope="col" className="cell text-right">Items</th>
+        <th scope="col" className="cell text-right">Total</th>
+      </tr>
+    </thead>
+    <tbody className={`divide-y divide-stone-200 ${orders && loading ? 'opacity-60' : ''}`}>
+      {!orders ? <LoadingRows /> : orders.map((order) => (
+        <tr key={order.OrderID} className="hover:bg-stone-50">
+          <th scope="row" className="cell break-all text-left font-normal">
+            <Link to={`/orders/${encodeURIComponent(order.OrderID)}`} className="link">{order.OrderID}</Link>
+          </th>
+          <td className="cell whitespace-nowrap">{formatDate(order.SaleDate)}</td>
+          <td className={NUMBER}>{order.quantity}</td>
+          <td className={NUMBER}>{formatMoney(order.total)}</td>
         </tr>
-      </thead>
-      <tbody className="bg-white divide-y divide-gray-200">
-        {orders.map((order) => (
-          <tr key={order.OrderID}>
-            <td className={CELL}>{order.OrderID}</td>
-            <td className={CELL}>{order.quantity}</td>
-            <td className={CELL}>{formatDate(order.SaleDate)}</td>
-            <td className={CELL}>${order.total.toFixed(2)}</td>
-            <td className={CELL}>
-              <Link to={`/orders/${encodeURIComponent(order.OrderID)}`} className="text-blue-500 hover:text-blue-700">
-                View
-              </Link>
-            </td>
-          </tr>
-        ))}
-        {orders.length === 0 && (
-          <tr>
-            <td colSpan={COLUMNS.length} className="px-6 py-4 text-center text-sm text-gray-500">No orders found</td>
-          </tr>
-        )}
-      </tbody>
-    </table>
-  </div>
+      ))}
+    </tbody>
+  </table>
 );
 
 export default OrdersTable;
