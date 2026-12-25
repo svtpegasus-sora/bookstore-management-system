@@ -24,7 +24,7 @@ const OrderDetailPage = () => {
     setLoading(true);
     setError('');
     try {
-      const response = await api.get(`/orders/${orderId}`);
+      const response = await api.get(`/orders/${encodeURIComponent(orderId)}`);
       setOrder(response.data.order);
 
       if (response.data.order && response.data.order.OrderDetails) {
@@ -78,9 +78,9 @@ const OrderDetailPage = () => {
     try {
       // If no items left, delete the entire order
       if (orderItems.length === 0) {
-        await api.delete(`/orders/${orderId}`);
+        await api.delete(`/orders/${encodeURIComponent(orderId)}`);
         setSaveStatus({ saving: false, success: true, error: false });
-        setTimeout(() => navigate('/orders', { state: { refreshOrders: true } }), 1500);
+        setTimeout(() => navigate('/orders'), 1500);
         return;
       }
 
@@ -94,14 +94,14 @@ const OrderDetailPage = () => {
         }))
       };
 
-      const response = await api.put(`/orders/${orderId}`, updatedOrder);
+      const response = await api.put(`/orders/${encodeURIComponent(orderId)}`, updatedOrder);
 
       if (!response.data || response.data.error) {
         throw new Error(response.data?.message || 'Unknown error');
       }
 
       setSaveStatus({ saving: false, success: true, error: false });
-      setTimeout(() => navigate('/orders', { state: { refreshOrders: true } }), 1500);
+      setTimeout(() => navigate('/orders'), 1500);
     } catch (err) {
       setSaveStatus({ saving: false, success: false, error: true });
       setError(`Failed to save: ${err.response?.data?.message || 'please check your connection'}`);
